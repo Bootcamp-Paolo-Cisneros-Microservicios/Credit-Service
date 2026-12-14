@@ -1,6 +1,6 @@
 package com.bootcamp.credit_service.config;
 
-import com.bootcamp.credit_service.client.CustomerClient;
+import com.bootcamp.credit_service.client.customer.CustomerClient;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.service.registry.HttpServiceGroup;
 import org.springframework.web.service.registry.ImportHttpServices;

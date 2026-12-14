@@ -1,8 +1,8 @@
-package com.bootcamp.credit_service.service;
+package com.bootcamp.credit_service.service.interfaces;
 
-import com.bootcamp.credit_service.dto.CreditBalanceResponse;
-import com.bootcamp.credit_service.dto.CreditRequest;
-import com.bootcamp.credit_service.dto.CreditResponse;
+import com.bootcamp.credit_service.dto.response.CreditBalanceResponse;
+import com.bootcamp.credit_service.dto.request.CreditRequest;
+import com.bootcamp.credit_service.dto.response.CreditResponse;
 import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.core.Flowable;
 import io.reactivex.rxjava3.core.Single;

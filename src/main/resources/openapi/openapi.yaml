@@ -1,0 +1,306 @@
+openapi: 3.0.3
+info:
+  title: Credit Service API
+  version: 1.0.0
+  description: |
+    Créditos: préstamos (`LOAN`) y tarjetas de crédito (`CREDIT_CARD`).
+
+    Reglas:
+    - **Deuda vencida (F1):** no se crea un crédito si el cliente tiene otro con saldo pendiente y
+      `dueDate` pasada (`Customer has overdue debt`).
+    - `dueDate` no puede ser pasada al crear; si no se envía, vence en 30 días.
+    - Un cliente PERSONAL o VIP solo puede tener un préstamo.
+    - Un préstamo nace con saldo pendiente igual al límite; una tarjeta nace con saldo 0.
+    - Al actualizar, el nuevo límite no puede ser menor que el saldo pendiente.
+    - Cada alta, cambio o baja publica `credit-updated` en Kafka (lo consumen account-service y
+      debit-card-service para validar deuda vencida).
+
+    Seguridad (API Gateway): todas las rutas requieren `Authorization: Bearer <token>`.
+    `PUT` y `DELETE` solo están permitidos para el rol `ADMIN`.
+
+    Los pagos y consumos se hacen con `POST /transactions` (tipos `CREDIT_PAYMENT` y `CARD_CHARGE`).
+    Los endpoints `PATCH /credits/{id}/payment` y `PATCH /credits/{id}/charge` son internos y el
+    gateway no los expone, por eso no aparecen en este contrato.
+
+    Los campos sin valor (`null`) se omiten en las respuestas JSON.
+
+servers:
+  - url: http://localhost:8080
+    description: API Gateway
+security:
+  - bearerAuth: []
+tags:
+  - name: Credits
+paths:
+  /credits:
+    post:
+      tags: [Credits]
+      operationId: createCredit
+      summary: Crea un préstamo o una tarjeta de crédito
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreditRequest'
+            examples:
+              prestamo:
+                value:
+                  customerId: 6751f0c2a1b2c3d4e5f60718
+                  creditType: LOAN
+                  creditLimit: 5000.00
+                  dueDate: '2027-03-31'
+              tarjeta:
+                value:
+                  customerId: 6751f0c2a1b2c3d4e5f60718
+                  creditType: CREDIT_CARD
+                  creditLimit: 3000.00
+      responses:
+        '201':
+          description: Crédito creado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreditResponse'
+        '400':
+          description: Regla de negocio o validación incumplida
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                deudaVencida:
+                  value: {status: 400, message: Customer has overdue debt, timestamp: '2026-12-14T10:15:30.123'}
+                unSoloPrestamo:
+                  value: {status: 400, message: Personal customers can only have one loan, timestamp: '2026-12-14T10:15:30.123'}
+                fechaPasada:
+                  value: {status: 400, message: Due date cannot be in the past, timestamp: '2026-12-14T10:15:30.123'}
+                clienteInexistente:
+                  value: {status: 400, message: 'Customer not found: 000000000000000000000000', timestamp: '2026-12-14T10:15:30.123'}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    get:
+      tags: [Credits]
+      operationId: findAllCredits
+      summary: Lista todos los créditos
+      responses:
+        '200':
+          description: Lista de créditos
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/CreditResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /credits/{id}:
+    parameters:
+      - $ref: '#/components/parameters/CreditId'
+    get:
+      tags: [Credits]
+      operationId: findCreditById
+      summary: Obtiene un crédito por id
+      responses:
+        '200':
+          description: Crédito encontrado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreditResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      tags: [Credits]
+      operationId: updateCredit
+      summary: Actualiza límite y fecha de vencimiento (solo ADMIN)
+      description: |
+        Permite una `dueDate` pasada: así un administrador puede dejar un crédito vencido y demostrar
+        la regla de deuda vencida (F1).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreditRequest'
+      responses:
+        '200':
+          description: Crédito actualizado (publica `credit-updated`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreditResponse'
+        '400':
+          description: El límite es menor que el saldo pendiente o hay errores de validación
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                status: 400
+                message: Credit limit cannot be lower than the outstanding balance
+                timestamp: '2026-12-14T10:15:30.123'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      tags: [Credits]
+      operationId: deleteCredit
+      summary: Elimina un crédito (solo ADMIN)
+      responses:
+        '204':
+          description: Crédito eliminado (publica `credit-updated` con `deleted=true`)
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /credits/customer/{customerId}:
+    get:
+      tags: [Credits]
+      operationId: findCreditsByCustomer
+      summary: Lista los créditos de un cliente
+      parameters:
+        - name: customerId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Créditos del cliente (lista vacía si no tiene)
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/CreditResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /credits/{id}/balance:
+    parameters:
+      - $ref: '#/components/parameters/CreditId'
+    get:
+      tags: [Credits]
+      operationId: getCreditBalance
+      summary: Consulta límite, saldo pendiente y crédito disponible
+      responses:
+        '200':
+          description: Saldo del crédito
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreditBalanceResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    CreditId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+  responses:
+    Unauthorized:
+      description: Token ausente, inválido o expirado (lo responde el API Gateway, sin cuerpo)
+    Forbidden:
+      description: El rol del token no es ADMIN y la operación es PUT o DELETE (API Gateway, sin cuerpo)
+    NotFound:
+      description: Crédito no encontrado
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            status: 404
+            message: 'Credit not found with id: 6751f0c2a1b2c3d4e5f60718'
+            timestamp: '2026-12-14T10:15:30.123'
+    ServiceUnavailable:
+      description: customer-service no responde o el circuit breaker está abierto
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            status: 503
+            message: Service temporarily unavailable, please try again later
+            timestamp: '2026-12-14T10:15:30.123'
+  schemas:
+    CreditType:
+      type: string
+      enum: [LOAN, CREDIT_CARD]
+    CreditRequest:
+      type: object
+      required: [customerId, creditType, creditLimit]
+      properties:
+        customerId:
+          type: string
+        creditType:
+          $ref: '#/components/schemas/CreditType'
+        creditLimit:
+          type: number
+          exclusiveMinimum: true
+          minimum: 0
+        dueDate:
+          type: string
+          format: date
+          description: Fecha de vencimiento; al crear no puede ser pasada (por defecto hoy + 30 días)
+    CreditResponse:
+      type: object
+      properties:
+        id:
+          type: string
+        customerId:
+          type: string
+        creditType:
+          $ref: '#/components/schemas/CreditType'
+        creditLimit:
+          type: number
+        outStandingBalance:
+          type: number
+          description: Saldo pendiente de pago
+        dueDate:
+          type: string
+          format: date
+    CreditBalanceResponse:
+      type: object
+      properties:
+        creditId:
+          type: string
+        creditType:
+          $ref: '#/components/schemas/CreditType'
+        creditLimit:
+          type: number
+        outStandingBalance:
+          type: number
+        availableCredit:
+          type: number
+          description: Límite menos saldo pendiente; solo en tarjetas de crédito (null en préstamos)
+    ErrorResponse:
+      type: object
+      properties:
+        status:
+          type: integer
+          description: Código HTTP
+        message:
+          type: string
+        timestamp:
+          type: string
+          description: Fecha y hora local ISO-8601 (sin zona horaria)
+          example: '2026-12-14T10:15:30.123'

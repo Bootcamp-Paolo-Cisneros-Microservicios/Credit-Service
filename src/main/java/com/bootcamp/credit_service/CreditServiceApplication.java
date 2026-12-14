@@ -8,8 +8,8 @@ import org.springframework.boot.context.properties.ConfigurationPropertiesScan;
 @ConfigurationPropertiesScan
 public class CreditServiceApplication {
 
-	public static void main(String[] args) {
-		SpringApplication.run(CreditServiceApplication.class, args);
-	}
+    public static void main(String[] args) {
+        SpringApplication.run(CreditServiceApplication.class, args);
+    }
 
 }

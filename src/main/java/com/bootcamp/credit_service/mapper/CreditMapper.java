@@ -1,13 +1,14 @@
 package com.bootcamp.credit_service.mapper;
 
-import com.bootcamp.credit_service.dto.CreditBalanceResponse;
-import com.bootcamp.credit_service.dto.CreditRequest;
-import com.bootcamp.credit_service.dto.CreditResponse;
-import com.bootcamp.credit_service.model.Credit;
-import com.bootcamp.credit_service.model.CreditType;
+import com.bootcamp.credit_service.dto.response.CreditBalanceResponse;
+import com.bootcamp.credit_service.dto.request.CreditRequest;
+import com.bootcamp.credit_service.dto.response.CreditResponse;
+import com.bootcamp.credit_service.model.document.Credit;
+import com.bootcamp.credit_service.model.enums.CreditType;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 import org.mapstruct.MappingTarget;
+import org.mapstruct.NullValuePropertyMappingStrategy;
 
 import java.math.BigDecimal;
 
@@ -24,6 +25,7 @@ public interface CreditMapper {
 
     @Mapping(target = "customerId", ignore = true)
     @Mapping(target = "creditType", ignore = true)
+    @Mapping(target = "dueDate", nullValuePropertyMappingStrategy = NullValuePropertyMappingStrategy.IGNORE)
     void updateCredit(@MappingTarget Credit credit, CreditRequest creditRequest);
 
     default BigDecimal calculateAvailableCredit(Credit credit) {

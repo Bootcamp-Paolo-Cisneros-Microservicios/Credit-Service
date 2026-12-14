@@ -1,6 +1,6 @@
-package com.bootcamp.credit_service.dto;
+package com.bootcamp.credit_service.dto.response;
 
-import com.bootcamp.credit_service.model.CreditType;
+import com.bootcamp.credit_service.model.enums.CreditType;
 
 import java.math.BigDecimal;
 

@@ -1,5 +1,8 @@
-package com.bootcamp.credit_service.exception;
+package com.bootcamp.credit_service.exception.handler;
 
+import com.bootcamp.credit_service.dto.response.ErrorResponse;
+import com.bootcamp.credit_service.exception.custom.BusinessLogicException;
+import com.bootcamp.credit_service.exception.custom.CreditNotFoundException;
 import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
@@ -19,13 +22,13 @@ import java.util.stream.Collectors;
 public class GlobalExceptionHandler {
 
     @ExceptionHandler(CreditNotFoundException.class)
-    public ResponseEntity<ErrorResponse> handleNotFoundException(CreditNotFoundException ex){
+    public ResponseEntity<ErrorResponse> handleNotFoundException(CreditNotFoundException ex) {
         log.warn("Credit not found" + ex.getMessage());
         return buildResponse(HttpStatus.NOT_FOUND, ex.getMessage());
     }
 
     @ExceptionHandler(BusinessLogicException.class)
-    public ResponseEntity<ErrorResponse> handleBusinessLogicException(BusinessLogicException ex){
+    public ResponseEntity<ErrorResponse> handleBusinessLogicException(BusinessLogicException ex) {
         log.warn("Business rule violated: {}", ex.getMessage());
         return buildResponse(HttpStatus.BAD_REQUEST, ex.getMessage());
     }

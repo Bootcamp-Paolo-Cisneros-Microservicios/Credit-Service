@@ -1,7 +1,7 @@
 package com.bootcamp.credit_service.repository;
 
-import com.bootcamp.credit_service.model.Credit;
-import com.bootcamp.credit_service.model.CreditType;
+import com.bootcamp.credit_service.model.document.Credit;
+import com.bootcamp.credit_service.model.enums.CreditType;
 import io.reactivex.rxjava3.core.Flowable;
 import io.reactivex.rxjava3.core.Single;
 import org.springframework.data.repository.reactive.RxJava3CrudRepository;

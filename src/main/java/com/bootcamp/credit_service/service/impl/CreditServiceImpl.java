@@ -1,17 +1,20 @@
-package com.bootcamp.credit_service.service;
+package com.bootcamp.credit_service.service.impl;
 
-import com.bootcamp.credit_service.client.ResilientCustomerClient;
-import com.bootcamp.credit_service.dto.CreditBalanceResponse;
-import com.bootcamp.credit_service.dto.CreditRequest;
-import com.bootcamp.credit_service.dto.CreditResponse;
-import com.bootcamp.credit_service.dto.CustomerResponse;
-import com.bootcamp.credit_service.exception.BusinessLogicException;
-import com.bootcamp.credit_service.exception.CreditNotFoundException;
+import com.bootcamp.credit_service.client.customer.ResilientCustomerClient;
+import com.bootcamp.credit_service.config.CreditProperties;
+import com.bootcamp.credit_service.dto.request.CreditRequest;
+import com.bootcamp.credit_service.dto.response.CreditBalanceResponse;
+import com.bootcamp.credit_service.dto.response.CreditResponse;
+import com.bootcamp.credit_service.dto.response.CustomerResponse;
+import com.bootcamp.credit_service.event.publisher.CreditEventPublisher;
+import com.bootcamp.credit_service.exception.custom.BusinessLogicException;
+import com.bootcamp.credit_service.exception.custom.CreditNotFoundException;
 import com.bootcamp.credit_service.mapper.CreditMapper;
-import com.bootcamp.credit_service.model.Credit;
-import com.bootcamp.credit_service.model.CreditType;
-import com.bootcamp.credit_service.model.CustomerType;
+import com.bootcamp.credit_service.model.document.Credit;
+import com.bootcamp.credit_service.model.enums.CreditType;
+import com.bootcamp.credit_service.model.enums.CustomerType;
 import com.bootcamp.credit_service.repository.CreditRepository;
+import com.bootcamp.credit_service.service.interfaces.CreditService;
 import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.core.Flowable;
 import io.reactivex.rxjava3.core.Single;
@@ -21,22 +24,31 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.reactive.function.client.WebClientResponseException;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 
 @Slf4j
 @AllArgsConstructor
 @Service
-public class CreditServiceImpl implements CreditService{
+public class CreditServiceImpl implements CreditService {
 
     private final CreditRepository creditRepository;
     private final CreditMapper creditMapper;
     private final ResilientCustomerClient customerClientAdapter;
+    private final OverdueDebtChecker overdueDebtChecker;
+    private final CreditEventPublisher creditEventPublisher;
+    private final CreditProperties creditProperties;
 
     @Override
     public Single<CreditResponse> create(CreditRequest creditRequest) {
         log.info("Credit {} for customer {}", creditRequest.creditType(), creditRequest.customerId());
-        return findCustomer(creditRequest.customerId())
+        if (creditRequest.dueDate() != null && creditRequest.dueDate().isBefore(LocalDate.now())) {
+            return Single.error(new BusinessLogicException("Due date cannot be in the past"));
+        }
+        return validateNoOverdueDebt(creditRequest.customerId())
+                .andThen(Single.defer(() -> findCustomer(creditRequest.customerId())))
                 .flatMapCompletable(customer -> validateRules(customer.customerType(), creditRequest))
-                .andThen(creditRepository.save(buildCredit(creditRequest)))
+                .andThen(Single.defer(() -> creditRepository.save(buildCredit(creditRequest))))
+                .flatMap(saved -> publishCreditUpdated(saved, false))
                 .map(creditMapper::toCreditResponse);
     }
 
@@ -66,7 +78,7 @@ public class CreditServiceImpl implements CreditService{
         log.info("Updating credit {}", id);
         return findCredit(id)
                 .flatMap(credit -> {
-                    if (creditRequest.creditLimit().compareTo(credit.getOutStandingBalance())< 0){
+                    if (creditRequest.creditLimit().compareTo(credit.getOutStandingBalance()) < 0) {
                        return Single.error(new BusinessLogicException(
                                "Credit limit cannot be lower than the outstanding balance"
                        ));
@@ -74,6 +86,7 @@ public class CreditServiceImpl implements CreditService{
                     creditMapper.updateCredit(credit, creditRequest);
                     return creditRepository.save(credit);
                 })
+                .flatMap(saved -> publishCreditUpdated(saved, false))
                 .map(creditMapper::toCreditResponse);
     }
 
@@ -81,7 +94,9 @@ public class CreditServiceImpl implements CreditService{
     public Completable delete(String id) {
         log.info("Deleting credit {}", id);
         return findCredit(id)
-                .flatMapCompletable(creditRepository::delete);
+                .flatMap(credit -> creditRepository.delete(credit)
+                        .andThen(publishCreditUpdated(credit, true)))
+                .ignoreElement();
     }
 
     @Override
@@ -102,6 +117,7 @@ public class CreditServiceImpl implements CreditService{
                     credit.setOutStandingBalance(credit.getOutStandingBalance().subtract(amount));
                     return creditRepository.save(credit);
                 })
+                .flatMap(saved -> publishCreditUpdated(saved, false))
                 .map(creditMapper::toCreditResponse);
     }
 
@@ -120,7 +136,20 @@ public class CreditServiceImpl implements CreditService{
                     credit.setOutStandingBalance(newBalance);
                     return creditRepository.save(credit);
                 })
+                .flatMap(saved -> publishCreditUpdated(saved, false))
                 .map(creditMapper::toCreditResponse);
+    }
+
+    private Completable validateNoOverdueDebt(String customerId) {
+        return overdueDebtChecker.hasOverdueDebt(customerId)
+                .flatMapCompletable(hasOverdueDebt -> hasOverdueDebt
+                        ? Completable.error(new BusinessLogicException("Customer has overdue debt"))
+                        : Completable.complete());
+    }
+
+    private Single<Credit> publishCreditUpdated(Credit credit, boolean deleted) {
+        return creditEventPublisher.publishCreditUpdated(credit, deleted)
+                .andThen(Single.just(credit));
     }
 
     private Single<Credit> findCredit(String id) {
@@ -132,16 +161,17 @@ public class CreditServiceImpl implements CreditService{
         return customerClientAdapter.findById(customerId)
                 .onErrorResumeNext(
                         error -> error  instanceof WebClientResponseException.NotFound
-                        ? Single.error(new BusinessLogicException("Customer not found:" + customerId))
+                        ? Single.error(new BusinessLogicException("Customer not found: " + customerId))
                         : Single.error(error)
                 );
     }
 
-    private Completable validateRules(CustomerType customerType, CreditRequest creditRequest){
+    private Completable validateRules(CustomerType customerType, CreditRequest creditRequest) {
         if (customerType.isPersonal() && creditRequest.creditType() == CreditType.LOAN) {
             return creditRepository.existsByCustomerIdAndCreditType(creditRequest.customerId(), CreditType.LOAN)
                     .flatMapCompletable(exists ->
-                            exists ? Completable.error(new BusinessLogicException("Personal customers can only have one loan"))
+                            exists ? Completable.error(
+                                            new BusinessLogicException("Personal customers can only have one loan"))
                                    : Completable.complete()
                     );
         }
@@ -153,6 +183,9 @@ public class CreditServiceImpl implements CreditService{
         credit.setOutStandingBalance(
                 creditRequest.creditType() == CreditType.LOAN ? creditRequest.creditLimit() : BigDecimal.ZERO
         );
+        if (credit.getDueDate() == null) {
+            credit.setDueDate(LocalDate.now().plusDays(creditProperties.paymentTermDays()));
+        }
         return credit;
     }
 }

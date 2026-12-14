@@ -1,5 +1,6 @@
-package com.bootcamp.credit_service.model;
+package com.bootcamp.credit_service.model.document;
 
+import com.bootcamp.credit_service.model.enums.CreditType;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -8,6 +9,7 @@ import org.springframework.data.annotation.Id;
 import org.springframework.data.mongodb.core.mapping.Document;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 
 @Data
 @Builder
@@ -21,4 +23,5 @@ public class Credit {
     private CreditType creditType;
     private BigDecimal creditLimit;
     private BigDecimal outStandingBalance;
+    private LocalDate dueDate;
 }

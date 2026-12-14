@@ -1,4 +1,4 @@
-package com.bootcamp.credit_service.exception;
+package com.bootcamp.credit_service.dto.response;
 
 import java.time.LocalDateTime;
 

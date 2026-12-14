@@ -1,17 +1,26 @@
 package com.bootcamp.credit_service.controller;
 
-import com.bootcamp.credit_service.dto.AmountRequest;
-import com.bootcamp.credit_service.dto.CreditBalanceResponse;
-import com.bootcamp.credit_service.dto.CreditRequest;
-import com.bootcamp.credit_service.dto.CreditResponse;
-import com.bootcamp.credit_service.service.CreditService;
+import com.bootcamp.credit_service.dto.request.AmountRequest;
+import com.bootcamp.credit_service.dto.response.CreditBalanceResponse;
+import com.bootcamp.credit_service.dto.request.CreditRequest;
+import com.bootcamp.credit_service.dto.response.CreditResponse;
+import com.bootcamp.credit_service.service.interfaces.CreditService;
 import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.core.Flowable;
 import io.reactivex.rxjava3.core.Single;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
 
 
 @RestController
@@ -44,13 +53,13 @@ public class CreditController {
     }
 
     @PutMapping("/{id}")
-    public Single<CreditResponse> update(@PathVariable String id, @Valid @RequestBody CreditRequest creditRequest){
+    public Single<CreditResponse> update(@PathVariable String id, @Valid @RequestBody CreditRequest creditRequest) {
         return creditService.update(creditRequest, id);
     }
 
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public Completable delete(@PathVariable String id){
+    public Completable delete(@PathVariable String id) {
         return creditService.delete(id);
     }
 
@@ -65,7 +74,7 @@ public class CreditController {
     }
 
     @PatchMapping("/{id}/charge")
-    public Single<CreditResponse> charge(@Valid @RequestBody AmountRequest amountRequest, @PathVariable String id){
+    public Single<CreditResponse> charge(@Valid @RequestBody AmountRequest amountRequest, @PathVariable String id) {
         return creditService.charge(id, amountRequest.amount());
     }
 }

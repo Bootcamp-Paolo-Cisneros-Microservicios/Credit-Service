@@ -1,4 +1,4 @@
-package com.bootcamp.credit_service.exception;
+package com.bootcamp.credit_service.exception.custom;
 
 public class CreditNotFoundException extends RuntimeException {
     public CreditNotFoundException(String id) {

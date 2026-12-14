@@ -1,4 +1,4 @@
-package com.bootcamp.credit_service.model;
+package com.bootcamp.credit_service.model.enums;
 
 public enum CustomerType {
     PERSONAL,
